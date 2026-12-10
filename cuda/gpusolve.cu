@@ -1,4 +1,5 @@
 #include <morris/index.hpp>
+#include <morris/placing.hpp>
 #include <morris/value.hpp>
 
 #include <algorithm>
@@ -38,27 +39,7 @@ __global__ void sweep_kernel(int nu, int nt, g::u64 n, int k, unsigned long long
     if (v[i] != kDraw) continue;
     g::Bits us, them;
     g::position_at(i, nu, nt, us, them);
-
-    Value next = kDraw;
-    if (k == 0) {
-      if (!g::for_each_child(us, them, [](g::Bits, g::Bits) { return true; }))
-        next = morris::from_plies(0);
-    } else {
-      bool all_children_win = true, win = false;
-      const bool any = g::for_each_child(us, them, [&](g::Bits cu, g::Bits ct) {
-        const Value cv = g::lookup(cu, ct);
-        if (cv == kDraw || morris::plies(cv) > k - 1) {
-          all_children_win = false;
-          return false;
-        }
-        if (morris::is_loss(cv)) {
-          win = true;
-          return true;
-        }
-        return false;
-      });
-      if (any && (win || all_children_win)) next = morris::from_plies(k);
-    }
+    const Value next = g::moving_step(us, them, k);
     if (next != kDraw) {
       v[i] = next;
       ++local;
@@ -74,31 +55,25 @@ __global__ void verify_kernel(int nu, int nt, g::u64 n, int, unsigned long long*
   for (g::u64 i = static_cast<g::u64>(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += stride) {
     g::Bits us, them;
     g::position_at(i, nu, nt, us, them);
-    int fastest_win = -1, slowest_loss = -1;
-    bool any_draw = false;
-    const bool any = g::for_each_child(us, them, [&](g::Bits cu, g::Bits ct) {
-      const Value cv = g::lookup(cu, ct);
-      if (cv == kDraw) {
-        any_draw = true;
-      } else if (morris::is_loss(cv)) {
-        const int p = morris::plies(cv) + 1;
-        if (fastest_win < 0 || p < fastest_win) fastest_win = p;
-      } else {
-        const int p = morris::plies(cv) + 1;
-        if (p > slowest_loss) slowest_loss = p;
-      }
-      return false;
-    });
-    Value expected;
-    if (!any)
-      expected = morris::from_plies(0);
-    else if (fastest_win >= 0)
-      expected = morris::from_plies(fastest_win);
-    else if (any_draw)
-      expected = kDraw;
-    else
-      expected = morris::from_plies(slowest_loss);
-    if (v[i] != expected) ++local;
+    if (v[i] != g::moving_value(us, them)) ++local;
+  }
+  if (local) atomicAdd(bad, local);
+}
+
+// one pass is enough for placement: children are all one level down and already solved.
+// check != 0 compares with what is stored instead of writing, and counts mismatches.
+__global__ void placing_kernel(Value* v, int nu, int nt, g::u64 n, int ht, int check,
+                               unsigned long long* bad) {
+  unsigned long long local = 0;
+  const g::u64 stride = static_cast<g::u64>(gridDim.x) * blockDim.x;
+  for (g::u64 i = static_cast<g::u64>(blockIdx.x) * blockDim.x + threadIdx.x; i < n; i += stride) {
+    g::Bits us, them;
+    g::position_at(i, nu, nt, us, them);
+    const Value value = g::placing_value(us, them, ht);
+    if (!check)
+      v[i] = value;
+    else if (v[i] != value)
+      ++local;
   }
   if (local) atomicAdd(bad, local);
 }
@@ -108,11 +83,17 @@ namespace {
 struct Options {
   std::string data = "data/gpu";
   int max_total = 18;
+  int pieces = 9;
   bool verify = false;
 };
 
 std::string file_name(int nu, int nt) {
   return "moving_" + std::to_string(nu) + "_" + std::to_string(nt) + ".bin";
+}
+
+std::string placing_name(int hu, int ht, int nu, int nt) {
+  return "placing_" + std::to_string(hu) + "_" + std::to_string(ht) + "_" + std::to_string(nu) +
+         "_" + std::to_string(nt) + ".bin";
 }
 
 std::FILE* g_log = nullptr;
@@ -160,7 +141,7 @@ void upload_static_tables() {
 
   const std::int32_t* ids[g::kMaxPieces + 1] = {};
   const Bits* reps[g::kMaxPieces + 1] = {};
-  for (int k = 3; k <= g::kMaxPieces; ++k) {
+  for (int k = 0; k <= g::kMaxPieces; ++k) {
     const auto& orbits = morris::set_orbits(k);
     ids[k] = device_copy(orbits.ids_by_rank());
     reps[k] = device_copy(orbits.reps());
@@ -217,9 +198,93 @@ class Solver {
         }
         solve_pair(a, b);
       }
+
+    if (opt_.pieces > 0) {
+      for (int s = 1; s <= 2 * opt_.pieces; ++s) solve_placing_level(s);
+      std::vector<Value> root;
+      const int n = opt_.pieces;
+      if (read_table(fs::path(opt_.data) / placing_name(n, n, 0, 0), root, 1)) {
+        const Value v = root[0];
+        if (v == kDraw)
+          say("start position with %d pieces a side: draw", n);
+        else
+          say("start position with %d pieces a side: %s in %d plies", n,
+              morris::is_win(v) ? "first player wins" : "first player loses", morris::plies(v));
+      }
+    }
   }
 
  private:
+  void solve_placing_level(int s) {
+    const auto start = std::chrono::steady_clock::now();
+    const morris::PlacingLevel level = morris::placing_level(s);
+    const int hu = level.hu, ht = level.ht;
+    // children: the other side to move, holding ht, with hu - 1 left for us
+    const int chu = ht, cht = hu - 1;
+    const bool child_moving = chu == 0 && cht == 0;
+    g::u64 slots = 0;
+    int tables = 0;
+
+    for (int nu = 0; nu <= opt_.pieces; ++nu) {
+      for (int nt = 0; nt <= opt_.pieces; ++nt) {
+        if (!morris::placing_table_valid(opt_.pieces, hu, ht, nu, nt)) continue;
+        const fs::path out = fs::path(opt_.data) / placing_name(hu, ht, nu, nt);
+        if (fs::exists(out)) continue;
+
+        // placing without a capture gives (nt, nu + 1), with one gives (nt - 1, nu + 1)
+        std::vector<Slot> children;
+        for (int cu : {nt, nt - 1}) {
+          const int ct = nu + 1;
+          if (cu < 0 || cu + chu < 3) continue;
+          const fs::path in = child_moving ? path(cu, ct)
+                                           : fs::path(opt_.data) / placing_name(chu, cht, cu, ct);
+          std::vector<Value> host;
+          if (!read_table(in, host, table_size(cu, ct))) {
+            say("error: %s missing or wrong size", in.string().c_str());
+            std::exit(1);
+          }
+          children.push_back(Slot{cu, ct, host.size(), const_cast<Value*>(device_copy(host))});
+        }
+
+        Value* ptrs[g::kMaxPieces + 1][g::kMaxPieces + 1] = {};
+        for (const Slot& c : children) ptrs[c.nu][c.nt] = c.ptr;
+        CUDA_CHECK(cudaMemcpyToSymbol(g::d_table, ptrs, sizeof ptrs));
+
+        Slot own{nu, nt, table_size(nu, nt), nullptr};
+        CUDA_CHECK(cudaMalloc(&own.ptr, own.n * sizeof(Value)));
+        run_placing(own, ht, 0);
+        if (opt_.verify) {
+          const unsigned long long bad = run_placing(own, ht, 1);
+          if (bad) {
+            say("VERIFY FAILED: placing %d/%d %dv%d, %llu bad slots", hu, ht, nu, nt, bad);
+            std::exit(2);
+          }
+        }
+
+        std::vector<Value> host(own.n);
+        CUDA_CHECK(cudaMemcpy(host.data(), own.ptr, own.n * sizeof(Value), cudaMemcpyDeviceToHost));
+        write_table(out, host);
+        CUDA_CHECK(cudaFree(own.ptr));
+        for (const Slot& c : children) CUDA_CHECK(cudaFree(c.ptr));
+        slots += own.n;
+        ++tables;
+      }
+    }
+    if (tables)
+      say("placing level %d/%d in hand: %d tables, %llu slots, %.1fs%s", hu, ht, tables,
+          (unsigned long long)slots, seconds_since(start), opt_.verify ? ", verified" : "");
+  }
+
+  unsigned long long run_placing(const Slot& s, int ht, int check) {
+    CUDA_CHECK(cudaMemset(counter_, 0, sizeof(unsigned long long)));
+    placing_kernel<<<blocks_, 256>>>(s.ptr, s.nu, s.nt, s.n, ht, check, counter_);
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaDeviceSynchronize());
+    unsigned long long result = 0;
+    CUDA_CHECK(cudaMemcpy(&result, counter_, sizeof result, cudaMemcpyDeviceToHost));
+    return result;
+  }
+
   fs::path path(int nu, int nt) const { return fs::path(opt_.data) / file_name(nu, nt); }
 
   unsigned long long launch(void (*kernel)(int, int, g::u64, int, unsigned long long*),
@@ -319,12 +384,21 @@ int main(int argc, char** argv) {
       opt.data = argv[++i];
     else if (!std::strcmp(argv[i], "--max-total") && i + 1 < argc)
       opt.max_total = std::atoi(argv[++i]);
+    else if (!std::strcmp(argv[i], "--pieces") && i + 1 < argc)
+      opt.pieces = std::atoi(argv[++i]);
     else if (!std::strcmp(argv[i], "--verify"))
       opt.verify = true;
     else {
-      std::fprintf(stderr, "usage: gpusolve [--data DIR] [--max-total N] [--verify]\n");
+      std::fprintf(stderr,
+                   "usage: gpusolve [--data DIR] [--max-total N] [--pieces N] [--verify]\n"
+                   "  --pieces 0 skips the placement phase\n");
       return 1;
     }
+  }
+  if (opt.pieces > 0 && 2 * opt.pieces > opt.max_total) {
+    std::fprintf(stderr, "--pieces %d needs the moving phase up to %d pieces (--max-total)\n",
+                 opt.pieces, 2 * opt.pieces);
+    return 1;
   }
 
   fs::create_directories(opt.data);

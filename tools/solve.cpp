@@ -9,7 +9,9 @@
 using namespace morris;
 
 static void usage() {
-  std::fprintf(stderr, "usage: solve <max total pieces> [--verify] [--out DIR]\n");
+  std::fprintf(stderr,
+               "usage: solve <max total pieces> [--pieces N] [--verify] [--out DIR]\n"
+               "  --pieces N also solves the placement phase of a game with N pieces a side\n");
 }
 
 int main(int argc, char** argv) {
@@ -19,12 +21,15 @@ int main(int argc, char** argv) {
   }
   const int max_total = std::atoi(argv[1]);
   bool verify = false;
+  int pieces = 0;
   std::string out;
   for (int i = 2; i < argc; ++i) {
     if (!std::strcmp(argv[i], "--verify"))
       verify = true;
     else if (!std::strcmp(argv[i], "--out") && i + 1 < argc)
       out = argv[++i];
+    else if (!std::strcmp(argv[i], "--pieces") && i + 1 < argc)
+      pieces = std::atoi(argv[++i]);
     else {
       usage();
       return 1;
@@ -60,6 +65,30 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "could not write %s to %s\n", name, out.c_str());
         return 1;
       }
+    }
+  }
+
+  if (pieces > 0) {
+    if (2 * pieces > max_total) {
+      std::fprintf(stderr, "--pieces %d needs max total pieces >= %d\n", pieces, 2 * pieces);
+      return 1;
+    }
+    PlacingTablebase placing(tb, pieces);
+    placing.solve([](const std::string& msg) { std::printf("%s\n", msg.c_str()); });
+    if (verify) {
+      const std::uint64_t bad = placing.verify();
+      std::printf("placing verify: %s\n", bad ? (std::to_string(bad) + " BAD").c_str() : "ok");
+      bad_total += bad;
+    }
+    const Value root = placing.lookup(placing.start());
+    if (root == kDraw)
+      std::printf("start position with %d pieces a side: draw\n", pieces);
+    else
+      std::printf("start position with %d pieces a side: %s in %d plies\n", pieces,
+                  is_win(root) ? "first player wins" : "first player loses", plies(root));
+    if (!out.empty() && !placing.save(out)) {
+      std::fprintf(stderr, "could not write placing tables to %s\n", out.c_str());
+      return 1;
     }
   }
   return bad_total ? 1 : 0;
