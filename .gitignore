@@ -1,0 +1,16 @@
+build/
+out/
+.vs/
+.vscode/
+.idea/
+*.user
+CMakeUserPresets.json
+
+data/
+*.bin
+*.db
+*.zst
+*.tmp
+
+node_modules/
+dist/
