@@ -51,10 +51,19 @@ function pickBest(moves) {
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const stateKey = (s) => `${s.white},${s.black},${s.whiteHand},${s.blackHand},${s.turn}`;
 
-function newGame(seat) {
+// #w=..&b=..&wh=..&bh=..&t=w|b&you=w|b opens the page on that position
+function stateFromHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (!p.has("w") || !p.has("b")) return null;
+  const n = (k, d) => (p.has(k) ? Number(p.get(k)) : d);
+  if (p.get("you") === "b") human = "b";
+  return { white: n("w", 0), black: n("b", 0), whiteHand: n("wh", 0), blackHand: n("bh", 0), turn: p.get("t") === "b" ? "b" : "w" };
+}
+
+function newGame(seat, from) {
   if (seat) human = seat;
   gameId++;
-  state = startState();
+  state = from || startState();
   analysis = null;
   selected = null;
   removal = null;
@@ -329,4 +338,4 @@ function renderText(placing, legal) {
 document.getElementById("new-game").addEventListener("click", () => newGame());
 document.querySelectorAll(".seat button").forEach((b) => b.addEventListener("click", () => newGame(b.dataset.seat)));
 
-newGame();
+newGame(null, stateFromHash());
