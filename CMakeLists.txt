@@ -18,5 +18,8 @@ endif()
 add_library(morris_core INTERFACE)
 target_include_directories(morris_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/core/include)
 
+add_executable(stats tools/stats.cpp)
+target_link_libraries(stats PRIVATE morris_core)
+
 enable_testing()
 add_subdirectory(tests)
