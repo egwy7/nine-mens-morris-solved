@@ -46,6 +46,9 @@ if(MORRIS_PACK)
 
   add_executable(pack tools/pack.cpp)
   target_link_libraries(pack PRIVATE morris_pack)
+
+  add_executable(probe tools/probe.cpp)
+  target_link_libraries(probe PRIVATE morris_pack)
 endif()
 
 add_executable(stats tools/stats.cpp)
