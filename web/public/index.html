@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nine Men's Morris, solved</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Marcellus&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="layout">
+    <section class="table" aria-label="Game board">
+      <div class="hand hand-engine" aria-live="off">
+        <span class="hand-name">Engine</span>
+        <span class="pebbles" id="hand-engine"></span>
+      </div>
+      <svg id="board" viewBox="0 0 700 700" role="group" aria-label="Board"></svg>
+      <div class="hand hand-you">
+        <span class="hand-name">You</span>
+        <span class="pebbles" id="hand-you"></span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <h1>Nine Men's Morris</h1>
+      <p class="intro">
+        This opponent knows the outcome of every position in the game, all 27.9 billion of them.
+        Play perfectly and it's a draw. Make one losing move and it finds the fastest way to win.
+      </p>
+
+      <div class="controls">
+        <div class="seat" role="radiogroup" aria-label="Your side">
+          <button type="button" role="radio" data-seat="w" aria-checked="true">Play first</button>
+          <button type="button" role="radio" data-seat="b" aria-checked="false">Play second</button>
+        </div>
+        <button type="button" id="new-game" class="primary">New game</button>
+      </div>
+
+      <p class="verdict" id="verdict" aria-live="polite">Still a draw.</p>
+      <p class="status" id="status" aria-live="polite">Place a piece on any empty point.</p>
+
+      <ol class="moves" id="moves" aria-label="Moves"></ol>
+    </aside>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
