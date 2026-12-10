@@ -5,3 +5,5 @@ function(morris_test name)
 endfunction()
 
 morris_test(test_board)
+morris_test(test_movegen)
+morris_test(test_reference)
