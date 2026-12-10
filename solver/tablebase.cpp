@@ -135,33 +135,8 @@ std::uint64_t MovingTablebase::verify(int nu, int nt) const {
     for (std::uint64_t i = begin; i < end; ++i) {
       Bits us, them;
       t.sub.position_at(i, us, them);
-      const Position p{us, them, 0, 0};
-      Move moves[kMaxMoves];
-      const int n = generate_moves(p, moves);
-
-      Value expected;
-      if (n == 0) {
-        expected = from_plies(0);
-      } else {
-        int fastest_win = -1, slowest_loss = -1;
-        bool any_draw = false;
-        for (int m = 0; m < n; ++m) {
-          const Position c = apply_move(p, moves[m]);
-          const Value cv = lookup(c.us, c.them);
-          if (cv == kDraw)
-            any_draw = true;
-          else if (is_loss(cv))
-            fastest_win = fastest_win < 0 ? plies(cv) + 1 : std::min(fastest_win, plies(cv) + 1);
-          else
-            slowest_loss = std::max(slowest_loss, plies(cv) + 1);
-        }
-        if (fastest_win >= 0)
-          expected = from_plies(fastest_win);
-        else if (any_draw)
-          expected = kDraw;
-        else
-          expected = from_plies(slowest_loss);
-      }
+      const Value expected = value_from_children(
+          Position{us, them, 0, 0}, [&](const Position& c) { return lookup(c.us, c.them); });
       if (t.v[i] != expected) ++local;
     }
     bad += local;
@@ -220,6 +195,72 @@ bool MovingTablebase::load(int nu, int nt, const std::string& dir) {
   for (Value v : t->v) longest_ = std::max(longest_, v == kDraw ? 0 : plies(v));
   exits_longest_ = longest_;
   tables_[nu][nt] = std::move(t);
+  return true;
+}
+
+void PlacingTablebase::solve(const Log& log) {
+  for (int s = 1; s <= 2 * pieces_; ++s) {
+    const auto start = std::chrono::steady_clock::now();
+    const PlacingLevel level = placing_level(s);
+    const int hu = level.hu, ht = level.ht;
+    std::uint64_t slots = 0;
+    for (int nu = 0; nu <= pieces_; ++nu) {
+      for (int nt = 0; nt <= pieces_; ++nt) {
+        if (!placing_table_valid(pieces_, hu, ht, nu, nt)) continue;
+        auto t = std::make_unique<Table>(nu, nt);
+        parallel_for(t->v.size(), [&](unsigned, std::uint64_t begin, std::uint64_t end) {
+          for (std::uint64_t i = begin; i < end; ++i) {
+            Bits us, them;
+            t->sub.position_at(i, us, them);
+            const Position p{us, them, static_cast<std::uint8_t>(hu),
+                             static_cast<std::uint8_t>(ht)};
+            t->v[i] = value_from_children(p, [&](const Position& c) { return lookup(c); });
+          }
+        });
+        slots += t->v.size();
+        tables_[{hu, ht, nu, nt}] = std::move(t);
+      }
+    }
+    if (log) {
+      char buf[128];
+      std::snprintf(buf, sizeof buf, "placing level %d/%d in hand: %llu slots, %.1fs", hu, ht,
+                    (unsigned long long)slots,
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+      log(buf);
+    }
+  }
+}
+
+std::uint64_t PlacingTablebase::verify() const {
+  std::atomic<std::uint64_t> bad{0};
+  for (const auto& entry : tables_) {
+    const int hu = std::get<0>(entry.first), ht = std::get<1>(entry.first);
+    const Table& t = *entry.second;
+    parallel_for(t.v.size(), [&](unsigned, std::uint64_t begin, std::uint64_t end) {
+      std::uint64_t local = 0;
+      for (std::uint64_t i = begin; i < end; ++i) {
+        Bits us, them;
+        t.sub.position_at(i, us, them);
+        const Position p{us, them, static_cast<std::uint8_t>(hu), static_cast<std::uint8_t>(ht)};
+        if (t.v[i] != value_from_children(p, [&](const Position& c) { return lookup(c); }))
+          ++local;
+      }
+      bad += local;
+    });
+  }
+  return bad;
+}
+
+bool PlacingTablebase::save(const std::string& dir) const {
+  std::filesystem::create_directories(dir);
+  for (const auto& [key, t] : tables_) {
+    const auto [hu, ht, nu, nt] = key;
+    const std::string name = "placing_" + std::to_string(hu) + "_" + std::to_string(ht) + "_" +
+                             std::to_string(nu) + "_" + std::to_string(nt) + ".bin";
+    std::ofstream out(std::filesystem::path(dir) / name, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(t->v.data()), t->v.size() * sizeof(Value));
+    if (!out) return false;
+  }
   return true;
 }
 
