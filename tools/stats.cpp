@@ -1,5 +1,8 @@
 #include <morris/index.hpp>
+#include <morris/placing.hpp>
+#include <morris/position.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
@@ -22,5 +25,29 @@ int main() {
               (unsigned long long)total_slots, (unsigned long long)total_raw);
   std::printf("WDL at 2 bits/slot: %.2f GB\n", total_slots / 4.0 / 1e9);
   std::printf("DTM at 1 byte/slot: %.2f GB\n", total_slots / 1e9);
+
+  std::printf("\n%5s %5s %6s %16s %16s\n", "hand", "hand", "tables", "slots", "largest");
+  std::uint64_t placing_total = 0, placing_largest = 0;
+  for (int s = 1; s <= 2 * kPiecesPerSide; ++s) {
+    const auto [hu, ht] = placing_level(s);
+    std::uint64_t level = 0, largest = 0;
+    int tables = 0;
+    for (int nu = 0; nu <= kPiecesPerSide; ++nu)
+      for (int nt = 0; nt <= kPiecesPerSide; ++nt) {
+        if (!placing_table_valid(kPiecesPerSide, hu, ht, nu, nt)) continue;
+        const std::uint64_t n = Subspace(nu, nt).size();
+        level += n;
+        largest = std::max(largest, n);
+        ++tables;
+      }
+    std::printf("%5d %5d %6d %16llu %16llu\n", hu, ht, tables, (unsigned long long)level,
+                (unsigned long long)largest);
+    placing_total += level;
+    placing_largest = std::max(placing_largest, largest);
+  }
+  std::printf("\nplacing phase: %llu slots, largest table %llu\n",
+              (unsigned long long)placing_total, (unsigned long long)placing_largest);
+  std::printf("all tables at 2 bytes/slot: %.1f GB\n",
+              (total_slots + placing_total) * 2.0 / 1e9);
   return 0;
 }
