@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(morris LANGUAGES CXX)
+project(morris LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,8 +26,33 @@ add_library(morris_solver STATIC solver/tablebase.cpp)
 target_include_directories(morris_solver PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/solver/include)
 target_link_libraries(morris_solver PUBLIC morris_core Threads::Threads)
 
+option(MORRIS_PACK "build the packed table format (downloads zstd)" ON)
+if(MORRIS_PACK)
+  include(FetchContent)
+  set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
+  FetchContent_Declare(zstd
+    URL https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
+    SOURCE_SUBDIR build/cmake
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+  FetchContent_MakeAvailable(zstd)
+
+  add_library(morris_pack STATIC pack/packed.cpp)
+  target_include_directories(morris_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/pack/include
+                                         PRIVATE ${zstd_SOURCE_DIR}/lib)
+  target_link_libraries(morris_pack PUBLIC morris_core Threads::Threads PRIVATE libzstd_static)
+
+  add_executable(pack tools/pack.cpp)
+  target_link_libraries(pack PRIVATE morris_pack)
+endif()
+
 add_executable(stats tools/stats.cpp)
 target_link_libraries(stats PRIVATE morris_core)
+
+add_executable(analyze tools/analyze.cpp)
+target_link_libraries(analyze PRIVATE morris_core)
 
 add_executable(solve tools/solve.cpp)
 target_link_libraries(solve PRIVATE morris_solver)
