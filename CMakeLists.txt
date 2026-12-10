@@ -52,6 +52,9 @@ if(MORRIS_PACK)
 
   add_executable(engine tools/engine.cpp)
   target_link_libraries(engine PRIVATE morris_pack)
+
+  add_executable(tablestats tools/tablestats.cpp)
+  target_link_libraries(tablestats PRIVATE morris_pack)
 endif()
 
 add_executable(stats tools/stats.cpp)
