@@ -136,8 +136,17 @@ cmake --build build --config Release
 ctest --test-dir build -C Release
 ```
 
-The tables aren't in the repository (about 9 GB packed). Building them needs an NVIDIA GPU
-with CUDA; CMake picks up `nvcc` on its own.
+The tables are too big for git (9.35 GB packed), so they live on Hugging Face as
+[egwy7/nine-mens-morris-tables](https://huggingface.co/datasets/egwy7/nine-mens-morris-tables).
+This puts them in `data/packed`, and can be re-run if the download gets interrupted:
+
+```sh
+pip install huggingface_hub
+python scripts/download_tables.py
+```
+
+If you'd rather compute them yourself, you need an NVIDIA GPU with CUDA; CMake picks up
+`nvcc` on its own.
 
 ```sh
 ./build/gpusolve --data data/full --max-total 18 --pieces 9 --verify
