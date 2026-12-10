@@ -86,6 +86,9 @@ class SetOrbits {
   Bits rep(int id) const { return reps_[id]; }
   int id_of(Bits canonical) const { return id_by_rank_[colex_rank(canonical)]; }
 
+  const std::vector<Bits>& reps() const { return reps_; }
+  const std::vector<std::int32_t>& ids_by_rank() const { return id_by_rank_; }
+
  private:
   void add(Bits s) {
     id_by_rank_[colex_rank(s)] = count();
