@@ -30,7 +30,7 @@ moves you have left.
 
 ## Numbers
 
-| | |
+| | Result |
 |---|---|
 | Value of the start position | draw |
 | Positions, up to symmetry | 26,761,357,420 (8,904,593,601 in the moving phase, 17,856,763,819 in the placement phase) |
