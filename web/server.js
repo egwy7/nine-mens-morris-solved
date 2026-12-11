@@ -1,5 +1,5 @@
 // Serves the page and forwards positions to the engine process.
-// MORRIS_ENGINE, MORRIS_TABLES and PORT override the defaults.
+// MORRIS_ENGINE, MORRIS_TABLES, PORT and HOST override the defaults.
 
 const http = require("http");
 const fs = require("fs");
@@ -15,6 +15,8 @@ const enginePath =
   );
 const tables = process.env.MORRIS_TABLES || path.join(root, "data", "packed");
 const port = Number(process.env.PORT) || 8080;
+// local only by default; set HOST=0.0.0.0 to serve other machines directly
+const host = process.env.HOST || "127.0.0.1";
 const publicDir = path.join(__dirname, "public");
 
 if (!enginePath) {
@@ -92,4 +94,4 @@ http
     else if (req.method === "GET") serveStatic(req, res);
     else res.writeHead(405).end();
   })
-  .listen(port, () => console.log(`http://localhost:${port}`));
+  .listen(port, host, () => console.log(`http://${host}:${port}`));
