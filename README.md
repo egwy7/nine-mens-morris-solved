@@ -30,12 +30,12 @@ moves you have left.
 
 ## Numbers
 
-| | Result |
-|---|---|
-| Value of the start position | draw |
-| Positions, up to symmetry | 26,761,357,420 (8,904,593,601 in the moving phase, 17,856,763,819 in the placement phase) |
-| Longest forced win | 205 plies from a placement position; 203 plies in the moving phase (8 pieces against 7) |
-| Longest value anywhere | 206 plies, so every value fits in one byte |
+<table>
+  <tr><td>Value of the start position</td><td>draw</td></tr>
+  <tr><td>Positions, up to symmetry</td><td>26,761,357,420 (8,904,593,601 in the moving phase, 17,856,763,819 in the placement phase)</td></tr>
+  <tr><td>Longest forced win</td><td>205 plies from a placement position; 203 plies in the moving phase (8 pieces against 7)</td></tr>
+  <tr><td>Longest value anywhere</td><td>206 plies, so every value fits in one byte</td></tr>
+</table>
 
 A ply is one move by one side, so the longest win is about a hundred moves each. Someone
 in that position has a long afternoon ahead of them.
