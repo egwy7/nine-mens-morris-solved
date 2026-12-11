@@ -8,6 +8,8 @@ from the empty board to the last capture, it knows who wins and in exactly how m
 The tables come with a small web page where you can play against them. It's a fair fight
 in the sense that the rules are the same for both sides.
 
+**[Play it in your browser](https://141-147-12-180.sslip.io)**
+
 ![The web interface. The side to move has already lost here; the engine wins in 16 moves](docs/screenshot.png)
 
 ## The short version
