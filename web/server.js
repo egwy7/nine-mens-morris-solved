@@ -63,28 +63,82 @@ function serveStatic(req, res) {
   });
 }
 
+class BadRequest extends Error {}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (chunk) => {
+      if (body === null) return; // already too large, drain the rest
       body += chunk;
-      if (body.length > 1000) reject(new Error("too large"));
+      if (body.length > 1000) {
+        body = null;
+        reject(new BadRequest("too large"));
+      }
     });
     req.on("end", () => resolve(body));
+    req.on("error", reject);
   });
 }
 
+// Per-client token bucket. Behind the reverse proxy every request comes from
+// localhost, so the client is taken from X-Forwarded-For in that case only.
+const RATE = 10; // requests per second, sustained
+const BURST = 30;
+const buckets = new Map();
+
+function clientOf(req) {
+  const peer = req.socket.remoteAddress;
+  const local = peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1";
+  const forwarded = req.headers["x-forwarded-for"];
+  return local && forwarded ? forwarded.split(",")[0].trim() : peer;
+}
+
+function allowed(req) {
+  const now = Date.now() / 1000;
+  const key = clientOf(req);
+  const b = buckets.get(key) || { tokens: BURST, at: now };
+  b.tokens = Math.min(BURST, b.tokens + (now - b.at) * RATE);
+  b.at = now;
+  const ok = b.tokens >= 1;
+  if (ok) b.tokens -= 1;
+  buckets.set(key, b);
+  return ok;
+}
+
+setInterval(() => {
+  const now = Date.now() / 1000;
+  for (const [key, b] of buckets) if (now - b.at > 60) buckets.delete(key);
+}, 60000).unref();
+
+function json(res, status, body) {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(typeof body === "string" ? body : JSON.stringify(body));
+}
+
 async function analyze(req, res) {
+  if (!allowed(req)) {
+    json(res, 429, { error: "too many requests" });
+    return;
+  }
   try {
-    const s = JSON.parse(await readBody(req));
-    const ints = [s.white, s.black, s.whiteHand, s.blackHand];
-    if (!ints.every(Number.isInteger) || !["w", "b"].includes(s.turn)) throw new Error("bad input");
-    const reply = await ask(`${s.white} ${s.black} ${s.whiteHand} ${s.blackHand} ${s.turn}`);
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(reply);
+    let s;
+    try {
+      s = JSON.parse(await readBody(req));
+    } catch (e) {
+      throw e instanceof BadRequest ? e : new BadRequest("bad request");
+    }
+    const ints = s && [s.white, s.black, s.whiteHand, s.blackHand];
+    if (!ints || !ints.every(Number.isSafeInteger) || !["w", "b"].includes(s.turn)) {
+      throw new BadRequest("bad request");
+    }
+    json(res, 200, await ask(`${s.white} ${s.black} ${s.whiteHand} ${s.blackHand} ${s.turn}`));
   } catch (e) {
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: e.message }));
+    if (e instanceof BadRequest) json(res, 400, { error: e.message });
+    else {
+      console.error(e);
+      json(res, 500, { error: "server error" });
+    }
   }
 }
 
